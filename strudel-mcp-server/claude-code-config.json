@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "strudel": {
+      "command": "node",
+      "args": ["/path/to/strudel-mcp-server/src/index.js"],
+      "env": {}
+    }
+  }
+}

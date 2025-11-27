@@ -1,0 +1,30 @@
+{
+  "name": "strudel-mcp-server",
+  "version": "1.0.0",
+  "description": "MCP Server for controlling Strudel live coding environment via Playwright browser automation",
+  "type": "module",
+  "main": "src/index.js",
+  "bin": {
+    "strudel-mcp-server": "./src/index.js"
+  },
+  "scripts": {
+    "start": "node src/index.js",
+    "install-browser": "npx playwright install chromium"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.0.0",
+    "playwright": "^1.40.0"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "keywords": [
+    "mcp",
+    "strudel",
+    "live-coding",
+    "music",
+    "playwright",
+    "browser-automation"
+  ],
+  "license": "MIT"
+}
