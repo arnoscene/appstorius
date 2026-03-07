@@ -4,6 +4,7 @@ import { defineApp } from "rwsdk/worker";
 import { Document } from "@/app/Document";
 import { setCommonHeaders } from "@/app/headers";
 import { Home } from "@/app/pages/Home";
+import { RiskAssessment } from "@/app/pages/RiskAssessment";
 
 export type AppContext = {};
 
@@ -13,5 +14,11 @@ export default defineApp([
     // setup ctx here
     ctx;
   },
-  render(Document, [route("/", Home)]),
+  route("/graftdemo", () =>
+    Response.redirect("https://risk-assessment.slowscope.workers.dev/demo", 302)
+  ),
+  render(Document, [
+    route("/", Home),
+    route("/risk-assessment", RiskAssessment),
+  ]),
 ]);

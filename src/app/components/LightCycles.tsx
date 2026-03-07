@@ -20,7 +20,17 @@ interface Cycle {
 const GRID_SIZE = 10;
 const CYCLE_SPEED = 80; // ms per move
 
-export function LightCycles({ onScoreUpdate, paused = false }: { onScoreUpdate?: (red: number, blue: number) => void; paused?: boolean }) {
+export type TrailPoint = { x: number; y: number; direction: Direction };
+
+export function LightCycles({
+  onScoreUpdate,
+  paused = false,
+  onTrailUpdate,
+}: {
+  onScoreUpdate?: (red: number, blue: number) => void;
+  paused?: boolean;
+  onTrailUpdate?: (trails: { red: TrailPoint[]; blue: TrailPoint[] }) => void;
+}) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const gameRef = useRef<{
     redCycle: Cycle;
@@ -31,7 +41,9 @@ export function LightCycles({ onScoreUpdate, paused = false }: { onScoreUpdate?:
     gridWidth: number;
     gridHeight: number;
     resetting: boolean;
+    playerDirection: Direction | null;
   } | null>(null);
+  const playerControlledRef = useRef(false);
 
   const initGame = useCallback((width: number, height: number, force = false) => {
     // Don't reinit if game is running (unless forced or resetting)
@@ -77,7 +89,53 @@ export function LightCycles({ onScoreUpdate, paused = false }: { onScoreUpdate?:
       gridWidth,
       gridHeight,
       resetting: false,
+      playerDirection: null,
     };
+  }, []);
+
+  // Keyboard controls for player (Arrow keys and WASD)
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (!gameRef.current) return;
+
+      // Arrow keys and WASD activate player control and set direction
+      const keyMap: Record<string, Direction> = {
+        ArrowUp: "up",
+        ArrowDown: "down",
+        ArrowLeft: "left",
+        ArrowRight: "right",
+        w: "up",
+        W: "up",
+        s: "down",
+        S: "down",
+        a: "left",
+        A: "left",
+        d: "right",
+        D: "right",
+      };
+
+      if (keyMap[e.key]) {
+        e.preventDefault();
+        playerControlledRef.current = true;
+
+        // Prevent 180-degree turns (instant death)
+        const current = gameRef.current.redCycle.direction;
+        const next = keyMap[e.key];
+        const opposites: Record<Direction, Direction> = {
+          up: "down",
+          down: "up",
+          left: "right",
+          right: "left",
+        };
+
+        if (opposites[current] !== next) {
+          gameRef.current.playerDirection = next;
+        }
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
   }, []);
 
   const isCollision = useCallback((x: number, y: number, cycle: Cycle, opponent: Cycle, gridWidth: number, gridHeight: number): boolean => {
@@ -434,6 +492,24 @@ export function LightCycles({ onScoreUpdate, paused = false }: { onScoreUpdate?:
     return bestDir;
   }, [getValidDirections, evaluateDirection, getSpiralTurn, getNextPosition, isCollision, countReachable]);
 
+  // Player-controlled cycle update - no AI, just move in current direction
+  const updatePlayerCycle = useCallback((cycle: Cycle, opponent: Cycle, gridWidth: number, gridHeight: number) => {
+    if (!cycle.alive) return;
+
+    // Move in current direction (player sets direction via keyboard)
+    const next = getNextPosition(cycle, cycle.direction);
+
+    // Check collision
+    if (isCollision(next.x, next.y, cycle, opponent, gridWidth, gridHeight)) {
+      cycle.alive = false;
+      return;
+    }
+
+    cycle.x = next.x;
+    cycle.y = next.y;
+    cycle.trail.push({ x: next.x, y: next.y });
+  }, [getNextPosition, isCollision]);
+
   const updateCycle = useCallback((cycle: Cycle, opponent: Cycle, gridWidth: number, gridHeight: number) => {
     if (!cycle.alive) return;
 
@@ -488,6 +564,13 @@ export function LightCycles({ onScoreUpdate, paused = false }: { onScoreUpdate?:
         ctx.fill();
       }
     }
+
+    // Subtle border around the arena
+    const logicalWidth = width / (window.devicePixelRatio || 1);
+    const logicalHeight = height / (window.devicePixelRatio || 1);
+    ctx.strokeStyle = "rgba(0, 200, 200, 0.25)";
+    ctx.lineWidth = 1;
+    ctx.strokeRect(1, 1, logicalWidth - 2, logicalHeight - 2);
   }, []);
 
   const drawTrail = useCallback((ctx: CanvasRenderingContext2D, cycle: Cycle) => {
@@ -541,17 +624,25 @@ export function LightCycles({ onScoreUpdate, paused = false }: { onScoreUpdate?:
     const ctx = canvas.getContext("2d");
     if (!ctx) return;
 
+    const dpr = window.devicePixelRatio || 1;
+
     const resize = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
-      initGame(canvas.width, canvas.height, true); // Force on resize
+      canvas.width = window.innerWidth * dpr;
+      canvas.height = window.innerHeight * dpr;
+      canvas.style.width = `${window.innerWidth}px`;
+      canvas.style.height = `${window.innerHeight}px`;
+      ctx.scale(dpr, dpr);
+      initGame(window.innerWidth, window.innerHeight, true); // Force on resize
     };
 
     // Initial setup
-    canvas.width = window.innerWidth;
-    canvas.height = window.innerHeight;
+    canvas.width = window.innerWidth * dpr;
+    canvas.height = window.innerHeight * dpr;
+    canvas.style.width = `${window.innerWidth}px`;
+    canvas.style.height = `${window.innerHeight}px`;
+    ctx.scale(dpr, dpr);
     if (!gameRef.current) {
-      initGame(canvas.width, canvas.height, true);
+      initGame(window.innerWidth, window.innerHeight, true);
     }
 
     window.addEventListener("resize", resize);
@@ -569,8 +660,47 @@ export function LightCycles({ onScoreUpdate, paused = false }: { onScoreUpdate?:
         game.lastUpdate = timestamp;
 
         if (game.redCycle.alive && game.blueCycle.alive) {
-          updateCycle(game.redCycle, game.blueCycle, game.gridWidth, game.gridHeight);
+          // Red cycle: player controlled or AI
+          if (playerControlledRef.current && game.playerDirection) {
+            game.redCycle.direction = game.playerDirection;
+            game.playerDirection = null; // Consume the input
+          }
+          if (playerControlledRef.current) {
+            // Player-controlled: just move in current direction
+            updatePlayerCycle(game.redCycle, game.blueCycle, game.gridWidth, game.gridHeight);
+          } else {
+            // AI-controlled
+            updateCycle(game.redCycle, game.blueCycle, game.gridWidth, game.gridHeight);
+          }
+          // Blue is always AI
           updateCycle(game.blueCycle, game.redCycle, game.gridWidth, game.gridHeight);
+
+          // Report trail positions with direction (convert grid to pixel coords)
+          onTrailUpdate?.({
+            red: game.redCycle.trail.map((p, i, arr) => {
+              // Infer direction from next point, or use cycle's current direction
+              let dir = game.redCycle.direction;
+              if (i < arr.length - 1) {
+                const next = arr[i + 1];
+                if (next.x > p.x) dir = "right";
+                else if (next.x < p.x) dir = "left";
+                else if (next.y > p.y) dir = "down";
+                else if (next.y < p.y) dir = "up";
+              }
+              return { x: p.x * GRID_SIZE, y: p.y * GRID_SIZE, direction: dir };
+            }),
+            blue: game.blueCycle.trail.map((p, i, arr) => {
+              let dir = game.blueCycle.direction;
+              if (i < arr.length - 1) {
+                const next = arr[i + 1];
+                if (next.x > p.x) dir = "right";
+                else if (next.x < p.x) dir = "left";
+                else if (next.y > p.y) dir = "down";
+                else if (next.y < p.y) dir = "up";
+              }
+              return { x: p.x * GRID_SIZE, y: p.y * GRID_SIZE, direction: dir };
+            }),
+          });
         } else if (!game.resetting) {
           // Someone died - update score and reset (only once!)
           game.resetting = true;
@@ -587,7 +717,10 @@ export function LightCycles({ onScoreUpdate, paused = false }: { onScoreUpdate?:
           // Reset after short delay
           setTimeout(() => {
             if (canvas) {
-              initGame(canvas.width, canvas.height);
+              playerControlledRef.current = false; // Back to AI unless player takes control again
+              window.dispatchEvent(new CustomEvent("gameReset")); // Notify other components
+              // Use actual screen dimensions, not DPR-scaled canvas dimensions
+              initGame(window.innerWidth, window.innerHeight);
             }
           }, 1000);
         }
@@ -609,7 +742,7 @@ export function LightCycles({ onScoreUpdate, paused = false }: { onScoreUpdate?:
       window.removeEventListener("resize", resize);
       cancelAnimationFrame(animationId);
     };
-  }, [initGame, updateCycle, drawGrid, drawTrail, drawCycle, onScoreUpdate, paused]);
+  }, [initGame, updateCycle, updatePlayerCycle, drawGrid, drawTrail, drawCycle, onScoreUpdate, onTrailUpdate, paused]);
 
   return (
     <canvas

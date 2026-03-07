@@ -12,11 +12,7 @@
   "compatibility_date": "2025-08-21",
   "compatibility_flags": ["nodejs_compat"],
 
-  // Custom domain routes
-  "routes": [
-    { "pattern": "appstorius.com", "zone_name": "appstorius.com" },
-    { "pattern": "www.appstorius.com", "zone_name": "appstorius.com" }
-  ],
+  // Custom domains configured in Cloudflare dashboard
 
   // Assets configuration
   "assets": {
